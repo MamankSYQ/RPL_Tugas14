@@ -1,0 +1,145 @@
+openapi: 3.0.3
+info:
+  title: Beasiswa API - Modul Pengajuan Beasiswa
+  version: 0.1.0
+  description: |
+    Fitur **Ajukan Beasiswa** (SRS FR-01, FR-02, FR-03, FR-04, FR-06, FR-07).
+    Berkas dikirim sebagai metadata (jenis, nama file, ukuran); unggah file fisik berada di luar cakupan fitur ini.
+servers:
+  - url: http://localhost:3000
+paths:
+  /health:
+    get:
+      summary: Cek kesehatan layanan
+      responses:
+        '200':
+          description: Layanan berjalan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: beasiswa-api }
+  /api/pengajuan:
+    post:
+      summary: Ajukan beasiswa
+      description: |
+        Memvalidasi data dan berkas (FR-03), menyimpan pengajuan (FR-06),
+        dan menghasilkan ID Pengajuan unik `PGJ-<tahun>-<urut 4 digit>` (FR-07).
+        Bila tidak lengkap, daftar kesalahan per field dikembalikan (FR-04).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PengajuanInput' }
+            example:
+              nim: '254107060100'
+              nama: Abdurrahman Syafiq
+              email: syafiq@example.com
+              idBeasiswa: BSW-PPA-2026
+              berkas:
+                - { jenis: KTM, namaFile: ktm.jpg, ukuranKB: 300 }
+                - { jenis: TRANSKRIP, namaFile: transkrip.pdf, ukuranKB: 900 }
+                - { jenis: SURAT_PERMOHONAN, namaFile: surat.pdf, ukuranKB: 150 }
+      responses:
+        '201':
+          description: Pengajuan tersimpan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PengajuanDibuat' }
+              example:
+                idPengajuan: PGJ-2026-0001
+                status: DIAJUKAN
+                tanggalAjuan: '2026-11-27T02:58:34.749Z'
+        '400':
+          description: Format JSON tidak valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pesan' }
+        '409':
+          description: Mahasiswa sudah mengajukan beasiswa yang sama
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pesan' }
+        '422':
+          description: Data atau berkas tidak lengkap / tidak valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorValidasi' }
+              example:
+                message: Validasi gagal
+                errors:
+                  - { field: nim, message: NIM wajib diisi dan terdiri dari 12 digit angka }
+                  - { field: berkas, message: 'Berkas wajib belum lengkap: TRANSKRIP, SURAT_PERMOHONAN' }
+  /api/pengajuan/{id}:
+    get:
+      summary: Lihat detail pengajuan
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, example: PGJ-2026-0001 }
+      responses:
+        '200':
+          description: Detail pengajuan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pengajuan' }
+        '404':
+          description: ID tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pesan' }
+components:
+  schemas:
+    Berkas:
+      type: object
+      required: [jenis, namaFile, ukuranKB]
+      properties:
+        jenis: { type: string, enum: [KTM, TRANSKRIP, SURAT_PERMOHONAN] }
+        namaFile: { type: string, description: 'Ekstensi .pdf, .jpg, atau .jpeg', example: ktm.jpg }
+        ukuranKB: { type: number, minimum: 1, maximum: 2048 }
+    PengajuanInput:
+      type: object
+      required: [nim, nama, email, idBeasiswa, berkas]
+      properties:
+        nim: { type: string, pattern: '^\d{12}$' }
+        nama: { type: string }
+        email: { type: string, format: email }
+        idBeasiswa: { type: string }
+        berkas:
+          type: array
+          description: Wajib memuat ketiga jenis berkas (KTM, TRANSKRIP, SURAT_PERMOHONAN)
+          items: { $ref: '#/components/schemas/Berkas' }
+    PengajuanDibuat:
+      type: object
+      properties:
+        idPengajuan: { type: string }
+        status: { type: string, example: DIAJUKAN }
+        tanggalAjuan: { type: string, format: date-time }
+    Pengajuan:
+      allOf:
+        - $ref: '#/components/schemas/PengajuanInput'
+        - type: object
+          properties:
+            idPengajuan: { type: string }
+            status:
+              type: string
+              enum: [DIAJUKAN, BERKAS_LENGKAP, BERKAS_TIDAK_LENGKAP, TERVERIFIKASI, DITOLAK]
+            tanggalAjuan: { type: string, format: date-time }
+    Pesan:
+      type: object
+      properties:
+        message: { type: string }
+    ErrorValidasi:
+      type: object
+      properties:
+        message: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string, example: 'berkas[0].ukuranKB' }
+              message: { type: string }
